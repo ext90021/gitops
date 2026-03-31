@@ -1,0 +1,467 @@
+prometheus:
+  instances:
+    prometheus-dev:
+      enabled: true
+      version: 75.6.1
+      namespace: da3-monitoring
+      values:
+        nodeSelector:
+          agentpool: adapt32
+        tolerations:
+          - key: "adapt-only"
+            operator: "Equal"
+            value: "true"
+            effect: "NoSchedule"
+        namespaceOverride: "da3-monitoring"
+        fullnameOverride: "kube-prometheus-stack"
+        crds:
+          enabled: true
+        defaultRules:
+          create: false
+          rules:
+            alertmanager: true
+            etcd: false
+            configReloaders: false
+            general: false
+            k8sContainerCpuUsageSecondsTotal: false
+            k8sContainerMemoryCache: false
+            k8sContainerMemoryRss: false
+            k8sContainerMemorySwap: false
+            k8sContainerResource: false
+            k8sContainerMemoryWorkingSetBytes: false
+            k8sPodOwner: false
+            kubeApiserverAvailability: false
+            kubeApiserverBurnrate: false
+            kubeApiserverHistogram: false
+            kubeApiserverSlos: false
+            kubeControllerManager: false
+            kubelet: false
+            kubeProxy: false
+            kubePrometheusGeneral: false
+            kubePrometheusNodeRecording: false
+            kubernetesApps: false
+            kubernetesResources: false
+            kubernetesStorage: false
+            kubernetesSystem: false
+            kubeSchedulerAlerting: false
+            kubeSchedulerRecording: false
+            kubeStateMetrics: false
+            network: false
+            node: false
+            nodeExporterAlerting: false
+            nodeExporterRecording: false
+            prometheus: true
+            prometheusOperator: true
+            windows: false
+        
+          runbookUrl: "https://runbooks.prometheus-operator.dev/runbooks"
+        
+        global:
+          rbac:
+            create: true
+        
+          imageRegistry: ""
+        
+        alertmanager:
+          enabled: true
+          apiVersion: v2
+          serviceAccount:
+            create: true
+            automountServiceAccountToken: true
+          podDisruptionBudget:
+            enabled: false
+            minAvailable: 1
+            maxUnavailable: ""
+          config:
+            global:
+              resolve_timeout: 5m
+            inhibit_rules:
+              - source_matchers:
+                  - 'severity = critical'
+                target_matchers:
+                  - 'severity =~ warning|info'
+                equal:
+                  - 'namespace'
+                  - 'alertname'
+              - source_matchers:
+                  - 'severity = warning'
+                target_matchers:
+                  - 'severity = info'
+                equal:
+                  - 'namespace'
+                  - 'alertname'
+              - source_matchers:
+                  - 'alertname = InfoInhibitor'
+                target_matchers:
+                  - 'severity = info'
+                equal:
+                  - 'namespace'
+              - target_matchers:
+                  - 'alertname = InfoInhibitor'
+            route:
+              group_by: ['namespace']
+              group_wait: 30s
+              group_interval: 5m
+              repeat_interval: 12h
+              receiver: 'null'
+              routes:
+              - receiver: 'null'
+                matchers:
+                  - alertname = "Watchdog"
+            receivers:
+            - name: 'null'
+            templates:
+            - '/etc/alertmanager/config/*.tmpl'
+          templateFiles: {}
+          # # An example template:
+          #   template_1.tmpl: |-
+          #       {{ define "cluster" }}{{ .ExternalURL | reReplaceAll ".*alertmanager\\.(.*)" "$1" }}{{ end }}
+          
+          #       {{ define "slack.myorg.text" }}
+          #       {{- $root := . -}}
+          #       {{ range .Alerts }}
+          #         *Alert:* {{ .Annotations.summary }} - `{{ .Labels.severity }}`
+          #         *Cluster:* {{ template "cluster" $root }}
+          #         *Description:* {{ .Annotations.description }}
+          #         *Graph:* <{{ .GeneratorURL }}|:chart_with_upwards_trend:>
+          #         *Runbook:* <{{ .Annotations.runbook }}|:spiral_note_pad:>
+          #         *Details:*
+          #           {{ range .Labels.SortedPairs }} - *{{ .Name }}:* `{{ .Value }}`
+          #           {{ end }}
+          #       {{ end }}
+          #       {{ end }}
+        
+          ingress:
+            enabled: false
+            ingressClassName: ""
+            annotations: {}
+            hosts: []
+            paths: []
+        
+          alertmanagerSpec:
+            image:
+              registry: fcpazpdevinfraacr.azurecr.io
+              repository: prometheus/alertmanager
+              tag: v0.28.1
+            logLevel: info
+            admissionWebhooks:
+              enabled: false
+        
+        grafana:
+          enabled: false
+          namespaceOverride: ""
+        
+        kubernetesServiceMonitors:
+          enabled: true
+        kubeApiServer:
+          enabled: false
+          tlsConfig:
+            serverName: kubernetes
+            insecureSkipVerify: false
+        kubelet:
+          enabled: true
+          namespace: kube-system
+        
+          serviceMonitor:
+            enabled: true
+            kubelet: true
+            attachMetadata:
+              node: false
+            interval: ""
+            honorLabels: true
+            honorTimestamps: true
+            trackTimestampsStaleness: true
+            sampleLimit: 0
+            targetLimit: 0
+            labelLimit: 0
+            labelNameLengthLimit: 0
+            labelValueLengthLimit: 0
+            proxyUrl: ""
+            https: true
+            insecureSkipVerify: true
+            probes: true
+            resource: false
+            resourcePath: "/metrics/resource/v1alpha1"
+            resourceInterval: 10s
+            cAdvisor: true
+            cAdvisorInterval: 10s
+            cAdvisorMetricRelabelings:
+              - sourceLabels: [__name__]
+                action: drop
+                regex: 'container_cpu_(cfs_throttled_seconds_total|load_average_10s|system_seconds_total|user_seconds_total)'
+              - sourceLabels: [__name__]
+                action: drop
+                regex: 'container_fs_(io_current|io_time_seconds_total|io_time_weighted_seconds_total|reads_merged_total|sector_reads_total|sector_writes_total|writes_merged_total)'
+              - sourceLabels: [__name__]
+                action: drop
+                regex: 'container_memory_(mapped_file|swap)'
+              - sourceLabels: [__name__]
+                action: drop
+                regex: 'container_(file_descriptors|tasks_state|threads_max)'
+              - sourceLabels: [__name__, scope]
+                action: drop
+                regex: 'container_memory_failures_total;hierarchy'
+              - sourceLabels: [__name__, interface]
+                action: drop
+                regex: 'container_network_.*;(cali|cilium|cni|lxc|nodelocaldns|tunl).*'
+              - sourceLabels: [__name__]
+                action: drop
+                regex: 'container_spec.*'
+              - sourceLabels: [id, pod]
+                action: drop
+                regex: '.+;'
+            probesMetricRelabelings: []
+            cAdvisorRelabelings:
+              - action: replace
+                sourceLabels: [__metrics_path__]
+                targetLabel: metrics_path
+            probesRelabelings:
+              - action: replace
+                sourceLabels: [__metrics_path__]
+                targetLabel: metrics_path
+            resourceRelabelings:
+              - action: replace
+                sourceLabels: [__metrics_path__]
+                targetLabel: metrics_path
+            metricRelabelings:
+              - action: drop
+                sourceLabels: [__name__, le]
+                regex: (csi_operations|storage_operation_duration)_seconds_bucket;(0.25|2.5|15|25|120|600)(\.0)?
+            relabelings:
+              - action: replace
+                sourceLabels: [__metrics_path__]
+                targetLabel: metrics_path
+            additionalLabels: {}
+            targetLabels: []
+        
+        kubeControllerManager:
+          enabled: false
+        coreDns:
+          enabled: false
+        kubeDns:
+          enabled: false
+        kubeEtcd:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        kubeProxy:
+          enabled: false
+        kubeStateMetrics:
+          enabled: true
+        
+        kube-state-metrics:
+          namespaceOverride: "da3-monitoring"
+          fullnameOverride: "kube-state-metrics-kube-prometheus-stack"
+          rbac:
+            create: true
+          releaseLabel: false
+          prometheus:
+            monitor:
+              enabled: true
+          image:
+            registry: fcpazpdevinfraacr.azurecr.io
+            repository: kube-state-metrics/kube-state-metrics
+            tag: v2.15.0
+          collectors:
+          # - certificatesigningrequests
+          # - configmaps
+          # - cronjobs
+          # - daemonsets
+          - deployments
+          # - endpoints
+          # - horizontalpodautoscalers
+          # - ingresses
+          # - jobs
+          # - leases
+          # - limitranges
+          # - mutatingwebhookconfigurations
+          # - namespaces
+          # - networkpolicies
+          # - nodes
+          # - persistentvolumeclaims
+          # - persistentvolumes
+          # - poddisruptionbudgets
+          - pods
+          # - replicasets
+          # - replicationcontrollers
+          # - resourcequotas
+          # - secrets
+          # - services
+          # - statefulsets
+          # - storageclasses
+          # - validatingwebhookconfigurations
+          # - volumeattachments
+        
+        nodeExporter:
+          enabled: false
+          operatingSystems:
+            linux:
+              enabled: true
+            darwin:
+              enabled: true
+        
+        prometheus-node-exporter:
+          podLabels:
+            jobLabel: node-exporter
+          releaseLabel: false
+          extraArgs:
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
+            - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|erofs)$
+          service:
+            portName: http-metrics
+          prometheus:
+            monitor:
+              enabled: false
+        
+        
+        prometheusOperator:
+          enabled: true
+          prometheusConfigReloader:
+            image:
+              registry: fcpazpdevinfraacr.azurecr.io
+              repository: prometheus-operator/prometheus-config-reloader
+              tag: v0.83.0
+          image:
+            registry: fcpazpdevinfraacr.azurecr.io
+            repository: prometheus-operator/prometheus-operator
+            tag: v0.83.0
+          admissionWebhooks:
+            enabled: false
+        
+          tls:
+            enabled: false
+          kubeletService:
+            enabled: true
+            namespace: kube-system
+            selector: ""
+            name: "kube-prometheus-stack-kubelet"
+        
+        prometheus:
+          enabled: true
+          ingress:
+            enabled: true
+            ingressClassName: nginx
+            annotations:
+              nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"
+              nginx.ingress.kubernetes.io/service-upstream: "true"
+              nginx.ingress.kubernetes.io/upstream-vhost: ingress-nginx-defaultbackend.da3-ingress.svc.cluster.local
+            hosts:
+              - da3-prometheus-dev.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+            paths:
+              - /
+            pathType: ImplementationSpecific
+            tls: 
+             - secretName: cto-apps-tls
+               hosts:
+                 - da3-prometheus-dev.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+     
+          serviceMonitor:
+            interval: ""
+            selfMonitor: true
+          prometheusSpec:
+            image:
+              registry: fcpazpdevinfraacr.azurecr.io
+              repository: prometheus/prometheus
+              tag: v3.4.2
+            serviceMonitorSelectorNilUsesHelmValues: false
+            serviceMonitorSelector: {}
+            serviceMonitorNamespaceSelector: {}
+            podMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelector: {}
+            podMonitorNamespaceSelector: {}
+            probeSelectorNilUsesHelmValues: false
+            probeSelector: {}
+            probeNamespaceSelector: {}
+            scrapeConfigSelectorNilUsesHelmValues: false
+            scrapeConfigSelector: {}
+            scrapeConfigNamespaceSelector: {}
+            retention: 30d
+            retentionSize: ""
+            tsdb:
+              outOfOrderTimeWindow: 0s
+            walCompression: true
+            enableOTLPReceiver: true
+            otlp:
+              promoteResourceAttributes:
+                - service.instance.id
+                - service.name
+                - service.namespace
+                - service.version
+                - cloud.availability_zone
+                - cloud.region
+                - container.name
+                - deployment.environment
+                - deployment.environment.name
+                - k8s.cluster.name
+                - k8s.container.name
+                - k8s.cronjob.name
+                - k8s.daemonset.name
+                - k8s.deployment.name
+                - k8s.job.name
+                - k8s.namespace.name
+                - k8s.pod.name
+                - k8s.replicaset.name
+                - k8s.statefulset.name
+              translationStrategy: NoUTF8EscapingWithSuffixes
+            paused: false
+            replicas: 1
+            shards: 1
+            logLevel: info
+            logFormat: logfmt
+            routePrefix: /
+            additionalScrapeConfigs: 
+              - job_name: 'otel_collector'
+                static_configs:
+                  - targets: ['otel-col-dev:8889']
+                scrape_interval: 15s
+                metrics_path: /metrics
+              - job_name: 'temporal_collector'
+                static_configs:
+                  - targets:
+                    - 'temporal-admin-headless.da3-temporal.svc.cluster.local:9090'
+                    - 'temporal-frontend-headless.da3-temporal.svc.cluster.local:9090'
+                    - 'temporal-history-headless.da3-temporal.svc.cluster.local:9090'
+                scrape_interval: 15s
+                metrics_path: /metrics
+              - job_name: 'argocd_collector'
+                static_configs:
+                  - targets:
+                      - 'argocd-applicationset-controller.da3-gitops.svc.cluster.local:8080'
+                    labels:
+                      component: 'application-controller'
+                  - targets:
+                      - 'argocd-image-updater-controller-metrics-service.da3-gitops.svc.cluster.local:8443'
+                    labels:
+                      component: 'image-updater'
+                  - targets:
+                      - 'argocd-metrics.da3-gitops.svc.cluster.local:8082'
+                    labels:
+                      component: 'metrics'
+                  - targets:
+                      - 'argocd-server-metrics.da3-gitops.svc.cluster.local:8083'
+                    labels:
+                      component: 'server-metrics'
+                  - targets:
+                      - 'argocd-repo-server.da3-gitops.svc.cluster.local:8084'
+                    labels:
+                      component: 'repo-server'
+                  - targets:
+                      - 'argocd-notifications-controller-metrics.da3-gitops.svc.cluster.local:9001'
+                    labels:
+                      component: 'notifications-controller'
+                scrape_interval: 15s
+                metrics_path: /metrics
+
+            resources: 
+              requests:
+                memory: 400Mi
+              limits:
+                memory: 1Gi
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: default
+                  accessModes: ["ReadWriteOnce"]
+                  resources:
+                    requests:
+                      storage: 30Gi

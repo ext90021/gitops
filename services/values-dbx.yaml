@@ -1,0 +1,84 @@
+dbx:
+  instances:
+    dbt:
+      enabled: true
+      namespace: da3-dev
+      targetRevision: v1.2.6
+      values:
+        image:
+          repository: fcpazpdevacr.azurecr.io/adapt/adapt-dbx-dbt-docs-dev
+          tag: "a34c313b"
+        resources:
+          limits:
+            cpu: 300m
+            memory: 256Mi
+          requests:
+            cpu: 200m
+            memory: 128Mi
+        nodeSelector:
+          agentpool: adapt32
+        tolerations:
+        - key: "adapt-only"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+        service:
+          type: ClusterIP
+          port: 80
+          targetPort: 80
+          name: http
+        authentication:
+          enabled: true
+          azure:
+            enabled: true
+            client:
+              allowedGroups:
+              - 2eb0d28a-930c-4982-bd87-5f98e5b7f21f
+              - fa2ca2e6-2551-4914-aa62-a2b7878a1f01
+              - 934831c0-768e-47c2-bf10-3aa81819dd13
+              - 4187a449-764e-4451-bab5-e89ff49c34a0
+              - 16eb6c54-a3a6-4b03-a879-5d1778831eae
+              - 985b297e-4a25-48c2-a711-6c33bebc3f62
+              - 8314e6b4-15bb-43ca-bef2-26255742032b
+              - e81e22c0-e27a-4274-b5b1-acdf00e7fde6
+              - 92fadd99-0faf-4d28-95e4-9efcc87b0218
+        proxy:
+          image: fcpazpdevinfraacr.azurecr.io/bitnami/oauth2-proxy:7.14.0
+        ingress:
+          enabled: true
+          className: "nginx"
+          annotations:
+            nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"
+            nginx.ingress.kubernetes.io/service-upstream: "true"
+            nginx.ingress.kubernetes.io/upstream-vhost: ingress-nginx-defaultbackend.da3-ingress.svc.cluster.local
+          hosts:
+          - dbt.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+          tls:
+          - secretName: cto-app-tls
+            hosts:
+            - dbt.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+        updater:
+          enabled: true
+          applicationName: dbt
+          gitConfig:
+            repository: "cto-da3-adapt-gitops-dev"
+            branch: main
+            writeBackTarget: "/services/values-dbx.yaml"
+          images:
+            main:
+              imageName: "fcpazpdevacr.azurecr.io/adapt/adapt-dbx-dbt-docs-dev"
+              commonUpdateSettings:
+                updateStrategy: "newest-build"
+                allowTags: "regexp:^[a-f0-9]{8}$"
+              manifestTargets:
+                helm:
+                  name: "dbx.instances.dbt.values.image.repository"
+                  tag: "dbx.instances.dbt.values.image.tag"
+            proxy:
+              imageName: "fcpazpdevinfraacr.azurecr.io/bitnami/oauth2-proxy"
+              commonUpdateSettings:
+                updateStrategy: "newest-build"
+                allowTags: 'regexp:^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
+              manifestTargets:
+                helm:
+                  spec: "dbx.instances.dbt.values.proxy.image"

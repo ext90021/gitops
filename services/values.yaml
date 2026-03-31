@@ -1,0 +1,63 @@
+################################################
+# Global variables
+################################################
+env: dev
+
+################################################
+# ArgoCD default values for every chart
+################################################
+argocd:
+  project: dev-project
+  destination:
+    server: "aks-azp-cto-dev"
+    namespace: da3-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      backoff:
+        duration: 60s
+        factor: 2
+        maxDuration: 15m
+      limit: 5
+
+################################################
+# Tenant variables
+################################################
+tenantId: 6e06e42d-6925-47c6-b9e7-9581c7ca302a
+tenantName: azp-cto-analytics-fcp-dev-vcx86-d-0FrMG8bZlEw
+tenantNetworkResourceGroupName: rg-d-we1-azp-adpfcpvn-networking
+tenantNetworkPrivateDnsZoneName: azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+tenantNetworkTransitionalSubnetCidr: 44.76.8.0/23
+tenantNetworkTransitionalSubnetName: sub-d-we1-transitional-44.76.8.0-23
+
+################################################
+# K8S Resources
+################################################
+k8sResources:
+  enabled: true
+  namespace: da3-gitops
+  values:
+    namespaces:
+      tenantId: 6e06e42d-6925-47c6-b9e7-9581c7ca302a
+      keyvaultName: fcpazp-dev-analytics-kv
+      create:
+        - name: da3-gitops
+          identity:
+            client_id: 6c50166e-8026-49d9-8b26-0811a7c7e127 # msi-dev-we1-adapt-da3-gitops
+        - name: da3-mlflow
+          identity:
+            client_id: 87699612-a072-4b8b-8488-a8c773f6b511 # msi-dev-we1-adapt-da3-mlflow
+        - name: da3-langfuse
+          identity:
+            client_id: 16110844-3553-4af9-85a9-04f48baa4ba8 # msi-dev-we1-adapt-da3-langfuse
+        - name: da3-runner
+          identity:
+            client_id: d92caa68-2595-469f-b5ee-1b08befb6053 # msi-dev-we1-adapt-da3-runner
+        - name: da3-workflow-dev
+          identity:
+            client_id: aca6f561-8a61-4a00-a7c2-b56d1696bd1e # msi-dev-we1-adapt-da3-workflow-dev
+        - name: da3-postgres
+          identity:
+            client_id: dd19576d-b93c-49a4-b834-e2b07f9dfed8 # msi-dev-we1-adapt-da3-postgres

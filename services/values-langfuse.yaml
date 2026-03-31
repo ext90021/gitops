@@ -1,0 +1,178 @@
+langfuse:
+  instances:
+    langfuse-dev:
+      enabled: false
+      version: 3.111.1
+      namespace: da3-langfuse
+      values:
+        langfuse:
+          s3:
+            deploy: false
+            storageProvider: "azure"
+            endpoint: "https://fcpazpdevlangfusesa.blob.core.windows.net"
+            bucket: "langfuse"
+            accessKeyId:
+              secretKeyRef:
+                name: "adapt-langfuse-dev-s3"
+                key: "LANGFUSE_S3_ACCESS_KEY_ID"
+            secretAccessKey:
+              secretKeyRef:
+                name: "adapt-langfuse-dev-s3"
+                key: "LANGFUSE_S3_SECRET_ACCESS_KEY"
+            eventUpload:
+              prefix: "events/"
+            batchExport:
+              bucket: "exports/"
+            mediaUpload:
+              bucket: "media/"
+          langfuse:
+            nodeSelector:
+              agentpool: langfuse32
+            tolerations:
+              - key: "langfuse-only"
+                operator: "Equal"
+                value: "true"
+                effect: "NoSchedule"
+            features:
+              telemetryEnabled: false
+            additionalEnv:
+              - name: LANGFUSE_EE_LICENSE_KEY
+                value: "langfuse_ee_cm9rj3tq90000i5mz6rbp7kff_allianz-trial"
+              - name: AUTH_DISABLE_USERNAME_PASSWORD
+                value: "true"
+              - name: AUTH_AZURE_ALLOW_ACCOUNT_LINKING
+                value: "true"
+              - name: AUTH_AZURE_AD_TENANT_ID
+                valueFrom:
+                  secretKeyRef:
+                    name: "adapt-langfuse-dev-oauth"
+                    key: "AUTH_AZURE_AD_TENANT_ID"
+              - name: AUTH_AZURE_AD_CLIENT_ID
+                valueFrom:
+                  secretKeyRef:
+                    name: "adapt-langfuse-dev-oauth"
+                    key: "AUTH_AZURE_AD_CLIENT_ID"
+              - name: AUTH_AZURE_AD_CLIENT_SECRET
+                valueFrom:
+                  secretKeyRef:
+                    name: "adapt-langfuse-dev-oauth"
+                    key: "AUTH_AZURE_AD_CLIENT_SECRET"
+            web:
+              image:
+                repository: fcpazpdevinfraacr.azurecr.io/langfuse/langfuse
+            resources:
+              requests:
+                cpu: "2"
+                memory: "4Gi"
+              limits:
+                cpu: "2"
+                memory: "4Gi"
+            worker:
+              image:
+                repository: fcpazpdevinfraacr.azurecr.io/langfuse/langfuse-worker
+            ingress:
+              enabled: true
+              className: nginx
+              annotations:
+                nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"
+                nginx.ingress.kubernetes.io/service-upstream: "true"
+                nginx.ingress.kubernetes.io/upstream-vhost: ingress-nginx-defaultbackend.da3-ingress.svc.cluster.local
+              hosts:
+                - host: langfuse-dev.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+                  paths:
+                    - path: /
+                      pathType: ImplementationSpecific
+              tls:
+                enabled: true
+                secretName: cto-apps-tls
+            salt:
+              secretKeyRef:
+                name: adapt-langfuse-dev-secrets
+                key: LANGFUSE_SALT_SECRET
+            nextauth:
+              url: https://langfuse-dev.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+              secret:
+                secretKeyRef:
+                  name: adapt-langfuse-dev-secrets
+                  key: LANGFUSE_NEXTAUTH_SECRET
+            encryptionKey:
+              secretKeyRef:
+                name: adapt-langfuse-dev-secrets
+                key: LANGFUSE_ENCRYPTION_KEY
+          postgresql:
+            deploy: false
+            host: azpa-psql-dev.postgres.database.azure.com
+            auth:
+              username: langfuse
+              database: langfuse
+              existingSecret: adapt-postgres-langfuse-pgconn
+              secretKeys:
+                userPasswordKey: LANGFUSE_POSTGRES_SECRET
+          redis:
+            global:
+              imageRegistry: fcpazpdevinfraacr.azurecr.io # Check if I can remove from the rest of charts.
+              security:
+                allowInsecureImages: true
+            image:
+              repository: bitnami/valkey
+            auth:
+              existingSecret: adapt-langfuse-dev-secrets
+              existingSecretPasswordKey: LANGFUSE_REDIS_SECRET
+            primary:
+              nodeSelector:
+                agentpool: langfuse32
+              tolerations:
+                - key: "langfuse-only"
+                  operator: "Equal"
+                  value: "true"
+                  effect: "NoSchedule"
+            replica:
+              nodeSelector:
+                agentpool: langfuse32
+              tolerations:
+                - key: "langfuse-only"
+                  operator: "Equal"
+                  value: "true"
+                  effect: "NoSchedule"
+          clickhouse:
+            pdb:
+              create: false
+            global:
+              imageRegistry: fcpazpdevinfraacr.azurecr.io
+              security:
+                allowInsecureImages: true
+            image:
+              repository: bitnami/clickhouse
+            nodeSelector:
+              agentpool: langfuse32
+            tolerations:
+              - key: "langfuse-only"
+                operator: "Equal"
+                value: "true"
+                effect: "NoSchedule"
+            resources:
+              requests:
+                cpu: "2"
+                memory: "8Gi"
+              limits:
+                cpu: "2"
+                memory: "8Gi"
+            auth:
+              existingSecret: adapt-langfuse-dev-secrets
+              existingSecretKey: LANGFUSE_NEXTAUTH_SECRET
+            zookeeper:
+              pdb:
+                create: false
+              global:
+                imageRegistry: fcpazpdevinfraacr.azurecr.io
+                security:
+                  allowInsecureImages: true
+              image:
+                repository: bitnami/zookeeper
+              nodeSelector:
+                agentpool: langfuse32
+              tolerations:
+                - key: "langfuse-only"
+                  operator: "Equal"
+                  value: "true"
+                  effect: "NoSchedule"

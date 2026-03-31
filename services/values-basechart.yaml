@@ -1,0 +1,68 @@
+basechart:
+  instances:
+    basetest:
+      enabled: true
+      namespace: da3-dev
+      targetRevision: v1.2.6
+      values:
+        image:
+          repository: fcpazpdevacr.azurecr.io/da3-dev/adapt-docs-int
+          tag: a3f9c2e4b7d18a6f0c5e9b42d7a1f8c3e6b9d204
+        resources:
+          limits:
+            cpu: 250m
+            memory: 256Mi
+          requests:
+            cpu: 150m
+            memory: 128Mi
+        nodeSelector:
+          agentpool: adapt32
+        tolerations:
+        - key: "adapt-only"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+        service:
+          type: ClusterIP
+          port: 8050
+          targetPort: 8050
+          name: http
+        authentication:
+          enabled: true
+          azure:
+            enabled: true
+            client:
+              allowedGroups:
+              - 2eb0d28a-930c-4982-bd87-5f98e5b7f21f
+        proxy:
+          image: fcpazpdevacr.azurecr.io/bitnami/oauth2-proxy:7.8.1
+        ingress:
+          enabled: true
+          className: "nginx"
+          annotations:
+            nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"
+            nginx.ingress.kubernetes.io/service-upstream: "true"
+            nginx.ingress.kubernetes.io/upstream-vhost: ingress-nginx-defaultbackend.da3-ingress.svc.cluster.local
+          hosts:
+          - basetest.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+          tls:
+          - secretName: cto-app-tls
+            hosts:
+            - basetest.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+        updater:
+          enabled: true
+          applicationName: basetest
+          gitConfig:
+            repository: "cto-da3-adapt-gitops-dev"
+            branch: main
+            writeBackTarget: "/services/values-basechart.yaml"
+          images:
+            main:
+              imageName: "fcpazpdevacr.azurecr.io/da3-dev/adapt-docs-int"
+              commonUpdateSettings:
+                updateStrategy: "newest-build"
+                allowTags: "regexp:^[a-f0-9]{40}$"
+              manifestTargets:
+                helm:
+                  name: "basechart.instances.basetest.values.image.repository"
+                  tag: "basechart.instances.basetest.values.image.tag"

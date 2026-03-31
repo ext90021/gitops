@@ -1,0 +1,111 @@
+ghaRunnerController:
+  enabled: false
+  version: 0.12.1
+  namespace: da3-runner
+  values:
+    image:
+      repository: "fcpazpdevacr.azurecr.io/infra/gha-runner-scale-set-controller"
+      tag: "0.12.1"
+    resources:
+      limits:
+        cpu: 100m
+        memory: 128Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+    flags:
+      logLevel: "info"
+
+ghaRunner:
+  instances:
+    adapt-dind-runner:
+      enabled: false
+      version: 0.12.1
+      namespace: da3-runner
+      values:
+        githubConfigUrl: "https://github.developer.allianz.io/azpa-data-platform"
+        githubConfigSecret: gha-runner-secret
+        runnerGroup: adapt-dind-runner
+        minRunners: 1
+        maxRunners: 4
+        controllerServiceAccount:
+          name: gha-runner-controller
+          namespace: da3-runner
+        template:
+          spec:
+            initContainers:
+              - name: init-dind-externals
+                image: fcpazpdevacr.azurecr.io/infra/adapt-dind-runner:2.325.0
+                command: ["cp", "-r", "/home/runner/externals/.", "/home/runner/tmpDir/"]
+                volumeMounts:
+                  - name: dind-externals
+                    mountPath: /home/runner/tmpDir
+              - name: init-dind-rootless
+                image: fcpazpdevacr.azurecr.io/infra/docker:dind-rootless
+                command:
+                  - sh
+                  - -c
+                  - |
+                    set -x
+                    cp -a /etc/. /dind-etc/
+                    echo 'runner:x:1001:1001:runner:/home/runner:/bin/ash' >> /dind-etc/passwd
+                    echo 'runner:x:1001:' >> /dind-etc/group
+                    echo 'runner:100000:65536' >> /dind-etc/subgid
+                    echo 'runner:100000:65536' >> /dind-etc/subuid
+                    chmod 755 /dind-etc;
+                    chmod u=rwx,g=rx+s,o=rx /dind-home
+                    chown 1001:1001 /dind-home
+                securityContext:
+                  runAsUser: 0
+                volumeMounts:
+                  - mountPath: /dind-etc
+                    name: dind-etc
+                  - mountPath: /dind-home
+                    name: dind-home
+            containers:
+              - name: runner
+                image: fcpazpdevacr.azurecr.io/infra/adapt-dind-runner:2.325.0
+                command: [ "/home/runner/run.sh" ]
+                env:
+                  - name: DOCKER_HOST
+                    value: unix:///run/user/1001/docker.sock
+                securityContext:
+                  privileged: true
+                  runAsUser: 1001
+                  runAsGroup: 1001
+                volumeMounts:
+                  - name: work
+                    mountPath: /home/runner/_work
+                  - name: dind-sock
+                    mountPath: /run/user/1001
+              - name: dind
+                image: fcpazpdevacr.azurecr.io/infra/docker:dind-rootless
+                args:
+                  - dockerd
+                  - --host=unix:///run/user/1001/docker.sock
+                securityContext:
+                  privileged: true
+                  runAsUser: 1001
+                  runAsGroup: 1001
+                volumeMounts:
+                  - name: work
+                    mountPath: /home/runner/_work
+                  - name: dind-sock
+                    mountPath: /run/user/1001
+                  - name: dind-externals
+                    mountPath: /home/runner/externals
+                  - name: dind-etc
+                    mountPath: /etc
+                  - name: dind-home
+                    mountPath: /home/runner
+            volumes:
+              - name: work
+                emptyDir: {}
+              - name: dind-externals
+                emptyDir: {}
+              - name: dind-sock
+                emptyDir: {}
+              - name: dind-etc
+                emptyDir: {}
+              - name: dind-home
+                emptyDir: {}

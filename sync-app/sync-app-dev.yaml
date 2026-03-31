@@ -1,0 +1,52 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: 01-app-sync-dev
+  namespace: da3-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "1000"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  labels:
+    repository: cto-da3-gitops-dev
+    team: da3
+spec:
+  destination:
+    namespace: da3-gitops
+    name: aks-azp-cto-dev
+  project: dev-project
+  source:
+    path: services
+    repoURL: https://github.developer.allianz.io/azpa-data-platform/cto-da3-adapt-gitops-dev.git
+    targetRevision: main
+    helm:
+      version: v3
+      valueFiles:
+        - values.yaml
+        - values-argoproj.yaml
+        - values-basechart.yaml
+        - values-dbx.yaml
+        - values-gha-runner.yaml
+        - values-langfuse.yaml
+        - values-mlflow.yaml
+        - values-postgres.yaml
+        - values-redis.yaml
+        - values-prometheus.yaml
+        - values-grafana.yaml
+        - values-oauth2.yaml
+        - values-opentelemetry-collector.yaml
+        - values-tempo.yaml
+        - values-temporal.yaml
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      backoff:
+        duration: 60s
+        factor: 2
+        maxDuration: 15m
+      limit: 5
+    syncOptions:
+      - Validate=false
+      - ApplyOutOfSyncOnly=true

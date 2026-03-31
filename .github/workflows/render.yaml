@@ -1,0 +1,190 @@
+name: "Render Apps"
+run-name: "Render Helm Apps"
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'services/**'
+      - 'sync-app/**'
+      - '.github/workflows/**'
+      - '!**.md'
+
+env:
+  GIT_ASKPASS: /tmp/.git-askpass
+  GITHUB_TOKEN: ${{ secrets.AZP_GHE_TEC_USER_PAT }}
+
+jobs:
+  sync-apps:
+    if: github.event_name == 'pull_request'
+    runs-on: adapt-nonaz-infra
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 2
+
+      - name: Reconcile valueFiles
+        id: reconcile
+        run: |
+          set -eux
+          SYNC=sync-app/sync-app-dev.yaml
+          DECLARED=$(yq '.spec.source.helm.valueFiles[]' $SYNC)
+          CHANGED=false
+
+          # Add new values files not yet declared
+          for f in $(git diff --name-only HEAD~1 HEAD | grep '^services/values-.*\.yaml$' || true); do
+            b=$(basename $f)
+            if ! echo "$DECLARED" | grep -qx "$b"; then
+              echo "::notice ::Adding $b"; yq -i '.spec.source.helm.valueFiles += ["'"$b"'"]' $SYNC; CHANGED=true
+            fi
+          done
+
+          # Remove declared values files that no longer exist on disk
+          for f in $DECLARED; do
+            if [ ! -f "services/$f" ]; then
+              echo "::warning ::Removing $f"; yq -i 'del(.spec.source.helm.valueFiles[] | select(. == "'"$f"'"))' $SYNC; CHANGED=true
+            fi
+          done
+
+          echo "changed=$CHANGED" >> $GITHUB_OUTPUT
+
+      - name: Commit changes
+        if: steps.reconcile.outputs.changed == 'true'
+        run: |
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "github-actions[bot]"
+      
+          git add sync-app/sync-app-dev.yaml
+          git commit -m "Update root argoCD app valueFiles (added/removed value files)"
+      
+          # Push back to PR branch
+          git push origin HEAD:${{ github.head_ref }}
+
+  render-main:
+    needs: sync-apps
+    if: github.event_name == 'pull_request'
+    runs-on: adapt-nonaz-infra
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies and setup
+        working-directory: .github/workflows/scripts
+        run: |
+          pip install -r requirements.txt 2>/dev/null || true
+          echo 'echo ${GITHUB_TOKEN}' > /tmp/.git-askpass && chmod +x /tmp/.git-askpass
+
+      - name: Render main templates
+        id: render-main
+        working-directory: .github/workflows/scripts
+        run: |
+          set -e
+          python3 render.py --from-file ${{ github.workspace }}/sync-app/sync-app-dev.yaml --output_dir output/main
+
+      - name: Upload main artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: render-main
+          path: .github/workflows/scripts/output/main
+
+  render-branch:
+    needs: sync-apps
+    if: github.event_name == 'pull_request'
+    runs-on: adapt-nonaz-infra
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies and setup
+        working-directory: .github/workflows/scripts
+        run: |
+          pip install -r requirements.txt 2>/dev/null || true
+          echo 'echo ${GITHUB_TOKEN}' > /tmp/.git-askpass && chmod +x /tmp/.git-askpass
+
+      - name: Render branch templates
+        id: render-branch
+        working-directory: .github/workflows/scripts
+        run: |
+          set -e
+          python3 render.py --from-file ${{ github.workspace }}/sync-app/sync-app-dev.yaml --branch ${{ github.head_ref }} --output_dir output/branch
+
+      - name: Upload branch artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: render-branch
+          path: .github/workflows/scripts/output/branch
+
+  compare:
+    needs:
+      - render-main
+      - render-branch
+    if: github.event_name == 'pull_request' 
+    runs-on: adapt-nonaz-infra
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download main artifacts
+        uses: actions/download-artifact@v3
+        with:
+          name: render-main
+          path: output/main
+
+      - name: Download branch artifacts
+        uses: actions/download-artifact@v3
+        with:
+          name: render-branch
+          path: output/branch
+
+      - name: Compare templates
+        id: render-diff
+        working-directory: .github/workflows/scripts
+        run: |
+          set -e
+          
+          python3 diff_folder.py --folder1 ${{ github.workspace }}/output/main --folder2 ${{ github.workspace }}/output/branch --output_diff /tmp/compare.diff
+      
+          if [ ! -s /tmp/compare.diff ]; then
+            echo "No differences found" > /tmp/compare.diff
+          fi
+
+      - name: Comment on PR with diff
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const diff = fs.readFileSync('/tmp/compare.diff', 'utf8');
+            const maxLength = 65536;
+      
+            const chunks = [];
+            for (let i = 0; i < diff.length; i += maxLength) {
+              chunks.push(diff.slice(i, i + maxLength));
+            }
+      
+            const renderMainStatus = '${{ needs.render-main.result }}' === 'success' ? ':white_check_mark:' : ':x:';
+            const renderBranchStatus = '${{ needs.render-branch.result }}' === 'success' ? ':white_check_mark:' : ':x:';
+            const renderDiffStatus = '${{ steps.render-diff.outcome }}' === 'success' ? ':white_check_mark:' : ':x:';
+            const statusHeader = `#### Helm Template Diff\n\n**Step Status:**\n- Render Main: ${renderMainStatus}\n- Render Branch: ${renderBranchStatus}\n- Render Diff: ${renderDiffStatus}\n\n`;
+      
+            for (let i = 0; i < chunks.length; i++) {
+              const body = i === 0 ?
+                `${statusHeader}<details><summary>Show Diff (${i + 1}/${chunks.length})</summary>\n\n\`\`\`diff\n${chunks[i]}\n\`\`\`\n\n</details>` :
+                `#### Helm Template Diff (${i + 1}/${chunks.length})\n\n<details><summary>Show Diff</summary>\n\n\`\`\`diff\n${chunks[i]}\n\`\`\`\n\n</details>`;
+      
+              await github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: body
+              });
+            }

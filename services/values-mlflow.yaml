@@ -1,0 +1,96 @@
+mlflow:
+  instances:
+    mldev:
+      enabled: true
+      version: v0.3.2
+      namespace: da3-mlflow
+      values:
+        image:
+          repository: fcpazpdevacr.azurecr.io/mlflow/adapt-mlflow
+          tag: v3.9.0
+        resources:
+          limits:
+            cpu: 2000m
+            memory: 2048Mi
+          requests:
+            cpu: 1000m
+            memory: 1024Mi
+        nodeSelector:
+          agentpool: adapt32
+        tolerations:
+        - key: "adapt-only"
+          operator: "Equal"
+          value: "true"
+          effect: "NoSchedule"
+        api:
+          enabled: true
+          host: adapt-mlflow-api.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+        ingress:
+          enabled: true
+          hosts:
+          - host: adapt-mlflow.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+            paths:
+            - path: /
+              pathType: ImplementationSpecific
+          tls:
+          - secretName: cto-apps-tls
+            hosts:
+            - adapt-mlflow.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+        backendStore:
+          databaseMigration: true
+          postgres:
+            enabled: true
+            #pgconnSecretName: "adapt-postgres-mldev-pgconn"
+        artifactRoot:
+          proxiedArtifactStorage: true
+          azureBlob:
+            enabled: true
+            storageAccount: "fcpazpdevmlflowsa"
+            container: "artifacts"
+            path: "/"
+            clientId: "e8027444-57c3-4680-ab17-e68fca035446" # MI-AZP-CTO-FCP-DEV-AKS-ESO
+        authentication:
+          enabled: true
+          azure:
+            enabled: true
+            client:
+              allowedGroups:
+              - 2eb0d28a-930c-4982-bd87-5f98e5b7f21f
+        proxy:
+          image: fcpazpdevinfraacr.azurecr.io/bitnami/oauth2-proxy:7.14.0
+          resources:
+            requests:
+              cpu: 200m
+              memory: 128Mi
+            limits:
+              cpu: 400m
+              memory: 256Mi
+          tenant:
+            id: 6e06e42d-6925-47c6-b9e7-9581c7ca302a
+            network:
+              privateDnsZone: azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+        updater:
+          enabled: true
+          applicationName: mldev
+          gitConfig:
+            organization: "https://github.developer.allianz.io/azpa-data-platform"
+            repository: "cto-da3-adapt-gitops-dev"
+            branch: main
+            writeBackTarget: "/services/values-mlflow.yaml"
+          images:
+            main:
+              imageName: "fcpazpdevacr.azurecr.io/mlflow/adapt-mlflow"
+              commonUpdateSettings:
+                updateStrategy: "newest-build"
+                allowTags: 'regexp:^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
+              manifestTargets:
+                helm:
+                  spec: "mlflow.instances.mldev.values.image"
+            proxy:
+              imageName: "fcpazpdevinfraacr.azurecr.io/bitnami/oauth2-proxy"
+              commonUpdateSettings:
+                updateStrategy: "newest-build"
+                allowTags: 'regexp:^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
+              manifestTargets:
+                helm:
+                  spec: "mlflow.instances.mldev.values.proxy.image"

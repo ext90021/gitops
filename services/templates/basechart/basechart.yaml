@@ -1,0 +1,54 @@
+{{- range $instanceName, $instance := .Values.basechart.instances }}
+{{- if $instance.enabled }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $instanceName }}
+  namespace: da3-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "1000"
+    checksum/values: {{ toYaml $instance.values | sha256sum }}
+    notifications.argoproj.io/subscribe.on-created.teams-workflows: channelName
+    notifications.argoproj.io/subscribe.on-deleted.teams-workflows: channelName
+    notifications.argoproj.io/subscribe.on-deployed.teams-workflows: channelName
+    notifications.argoproj.io/subscribe.on-health-degraded.teams-workflows: channelName
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  labels:
+    {{- include "services.labels" . | nindent 4 }}
+spec:
+  destination:
+    namespace: {{ $instance.namespace }}
+    name: {{ $.Values.argocd.destination.server }}
+  project: dev-project
+  syncPolicy:
+    automated:
+      prune: {{ $.Values.argocd.syncPolicy.automated.prune }}
+      selfHeal: {{ $.Values.argocd.syncPolicy.automated.selfHeal }}
+    retry:
+      backoff:
+        duration: 60s
+        factor: 2
+        maxDuration: 15m
+      limit: 5
+    syncOptions:
+      - Validate=false
+      - ApplyOutOfSyncOnly=true
+      - CreateNamespace=false
+  source:
+    repoURL: https://github.developer.allianz.io/azpa-data-platform/cto-da3-adapt-basechart.git
+    path: "src/argocd"
+    targetRevision: {{ $instance.targetRevision }}
+    helm:
+      valueFiles:
+        - values.yaml
+      values: |
+        nameOverride: {{ $instanceName }}
+        namespace: {{ $instance.namespace }}
+        {{- range $parameter, $parameterValue := $instance.values }}
+        {{ $parameter }}:
+          {{- tpl (toYaml $parameterValue) $ | nindent 10 }}
+        {{- end }}
+  {{- end }}
+  {{- end }}

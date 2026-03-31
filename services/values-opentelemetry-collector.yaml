@@ -1,0 +1,353 @@
+opentelemetryCollector:
+  instances:
+    otel-col-dev:
+      enabled: true
+      version: 0.127.2
+      namespace: da3-monitoring
+      values:
+        nodeSelector:
+          agentpool: adapt32
+        tolerations:
+          - key: "adapt-only"
+            operator: "Equal"
+            value: "true"
+            effect: "NoSchedule"
+        nameOverride: "otel-col-dev"
+        fullnameOverride: ""
+        mode: "deployment"
+        namespaceOverride: "da3-monitoring"
+        presets:
+          logsCollection:
+            enabled: false
+            includeCollectorLogs: false
+            storeCheckpoints: false
+            maxRecombineLogSize: 102400
+          hostMetrics:
+            enabled: false
+          kubernetesAttributes:
+            enabled: false
+            extractAllPodLabels: false
+            extractAllPodAnnotations: false
+          kubeletMetrics:
+            enabled: false
+          kubernetesEvents:
+            enabled: false
+          clusterMetrics:
+            enabled: false
+
+        configMap:
+          create: true
+          existingName: ""
+
+        internalTelemetryViaOTLP:
+          endpoint: ""
+          headers: []
+          traces:
+            enabled: false
+            endpoint: ""
+            headers: []
+          metrics:
+            enabled: false
+            endpoint: ""
+            headers: []
+          logs:
+            enabled: false
+            endpoint: ""
+            headers: []
+
+        config:
+          exporters:
+            prometheus:
+              endpoint: ${env:MY_POD_IP}:8889
+              enable_open_metrics: true
+              namespace: "otel"
+              const_labels:
+                environment: "dev"
+            otlp/traces:
+              endpoint: "http://tempo-dev:4317"
+              tls:
+                insecure: true
+            debug: 
+              verbosity: basic
+          extensions: 
+            health_check:
+              endpoint: ${env:MY_POD_IP}:13133
+          processors:
+            # metricstransform/genai_cumulative:
+            #   transforms:
+            #     - include: gen_ai.*
+            #       action: update
+            #       operations:
+            #         - action: convert_sum_to_cumulative
+            deltatocumulative: {}
+            resource/celery:
+              attributes:
+                - key: process.pid
+                  action: delete
+                - key: service.instance.id
+                  action: delete
+            batch: {}
+            memory_limiter:
+              check_interval: 5s
+              limit_percentage: 80
+              spike_limit_percentage: 25
+            attributes/db:
+              actions:
+                - key: db.user
+                  action: delete 
+            attributes/statement:
+              include:
+                match_type: regexp
+                attributes:
+                  - {key: "db.statement", value: '.*(AUTH|auth).*' }
+              actions:
+                - key: db.statement
+                  action: update
+                  value: "AUTHENTICATION REDACTED"
+            metricstransform/celery:
+              transforms:
+                - include: celery.all_tasks
+                  action: update
+                  operations:
+                    - action: aggregate_labels
+                      label_set: [exported_job, queue, worker, task_name] 
+                      aggregation_type: sum
+          receivers:
+            otlp:
+              protocols:
+                grpc:
+                  endpoint: ${env:MY_POD_IP}:4317
+                http:
+                  endpoint: ${env:MY_POD_IP}:4318
+            prometheus:
+              config:
+                scrape_configs:
+                  - job_name: opentelemetry-collector
+                    scrape_interval: 10s
+                    static_configs:
+                      - targets:
+                          - ${env:MY_POD_IP}:8888
+          service:
+            telemetry:
+              metrics:
+                readers:
+                  - pull:
+                      exporter:
+                        prometheus:
+                          host: ${env:MY_POD_IP}
+                          port: 8888
+            extensions: 
+              - health_check
+            pipelines:
+              logs:
+                exporters:
+                  - debug
+                processors:
+                  - memory_limiter
+                  - batch
+                receivers:
+                  - otlp
+              metrics:
+                exporters:
+                  - prometheus
+                processors:
+                  - resource/celery
+                  - deltatocumulative
+                  - memory_limiter
+                  - batch
+                receivers:
+                  - otlp
+              traces:
+                exporters:
+                  - otlp/traces
+                processors:
+                  - memory_limiter
+                  - attributes/db
+                  - attributes/statement
+                  - batch
+                receivers:
+                  - otlp
+
+        alternateConfig: {}
+
+        image:
+          repository: "fcpazpdevacr.azurecr.io/infra/adapt-opentelemetry-collector"
+          pullPolicy: Always
+          tag: "pr-57"
+          digest: ""
+        imagePullSecrets: []
+
+        command:
+          name: ""
+          extraArgs: []
+
+        serviceAccount:
+          create: true
+          annotations: {}
+          name: ""
+          automountServiceAccountToken: true
+
+        clusterRole:
+          create: false
+          annotations: {}
+          name: ""
+          rules: []
+
+          clusterRoleBinding:
+            annotations: {}
+            name: ""
+
+        podSecurityContext: {}
+        securityContext: {}
+
+        affinity: {}
+        topologySpreadConstraints: []
+
+        priorityClassName: ""
+
+        extraEnvs: []
+        extraEnvsFrom: []
+        extraVolumes: []
+
+        extraVolumeMounts: []
+
+        extraManifests: []
+
+        ports:
+          otlp:
+            enabled: true
+            containerPort: 4317
+            servicePort: 4317
+            hostPort: 4317
+            protocol: TCP
+            # nodePort: 30317
+            appProtocol: grpc
+          otlp-http:
+            enabled: true
+            containerPort: 4318
+            servicePort: 4318
+            hostPort: 4318
+            protocol: TCP
+          prometheus:
+            enabled: true 
+            containerPort: 8889
+            servicePort: 8889
+            hostPort: 8889
+            protocol: TCP
+          metrics:
+            # The metrics port is disabled by default. However you need to enable the port
+            # in order to use the ServiceMonitor (serviceMonitor.enabled) or PodMonitor (podMonitor.enabled).
+            enabled: false
+            containerPort: 8888
+            servicePort: 8888
+            protocol: TCP
+
+        useGOMEMLIMIT: true
+
+        resources:
+          limits:
+            cpu: 250m
+            memory: 512Mi
+
+        podAnnotations: {}
+
+        podLabels: {}
+
+        additionalLabels: {}
+
+        hostNetwork: false
+
+        hostAliases: []
+
+        dnsPolicy: ""
+
+        dnsConfig: {}
+
+        schedulerName: ""
+
+        replicaCount: 1
+
+        revisionHistoryLimit: 10
+
+        annotations: {}
+
+        extraContainers: []
+
+        initContainers: []
+
+        lifecycleHooks: {}
+
+        livenessProbe:
+          httpGet:
+            port: 13133
+            path: /
+
+        readinessProbe:
+          httpGet:
+            port: 13133
+            path: /
+
+        startupProbe: {}
+
+        service:
+          type: ClusterIP
+          annotations: {}
+
+        ingress:
+          enabled: false
+          additionalIngresses: []
+
+        podMonitor:
+          enabled: false
+          metricsEndpoints:
+            - port: metrics
+          extraLabels: {}
+
+        serviceMonitor:
+          enabled: false
+          metricsEndpoints:
+            - port: metrics
+          extraLabels: {}
+          relabelings: []
+          metricRelabelings: []
+
+        podDisruptionBudget:
+          enabled: false
+
+        autoscaling:
+          enabled: false
+          minReplicas: 1
+          maxReplicas: 10
+          behavior: {}
+          targetCPUUtilizationPercentage: 80
+          # targetMemoryUtilizationPercentage: 80
+          additionalMetrics: []
+
+        rollout:
+          rollingUpdate: {}
+          # maxSurge: 25%
+          # maxUnavailable: 0
+          strategy: RollingUpdate
+
+        prometheusRule:
+          enabled: false
+          groups: []
+          defaultRules:
+            enabled: false
+          extraLabels: {}
+
+        statefulset:
+          volumeClaimTemplates: []
+          podManagementPolicy: "Parallel"
+          persistentVolumeClaimRetentionPolicy:
+            enabled: false
+            whenDeleted: Retain
+            whenScaled: Retain
+
+        networkPolicy:
+          enabled: false
+          annotations: {}
+          allowIngressFrom: []
+          extraIngressRules: []
+          egressRules: []
+        shareProcessNamespace: false

@@ -1,0 +1,26 @@
+imageUpdater:
+  instances:
+    argocd-image-updater:
+      enabled: true
+      namespace: da3-gitops
+      targetRevision: v1.0.2
+      values:
+        argocd-image-updater:
+          image:
+            repository: fcpazpdevinfraacr.azurecr.io/argoproj/argocd-image-updater
+            tag: v1.0.2
+          config:
+            registries:
+              - name: "fcpazpdevacr"
+                prefix: "fcpazpdevacr.azurecr.io"
+                api_url: "https://fcpazpdevacr.azurecr.io"
+                credentials: pullsecret:da3-gitops/adapt-updater-fcpazpdevacr
+                ping: yes
+                default: true
+              - name: "fcpazpdevinfraacr"
+                prefix: "fcpazpdevinfraacr.azurecr.io"
+                api_url: "https://fcpazpdevinfraacr.azurecr.io"
+                credentials: pullsecret:da3-gitops/adapt-updater-fcpazpdevinfraacr
+                ping: yes
+          metrics:
+            enabled: false

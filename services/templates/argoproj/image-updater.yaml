@@ -1,0 +1,49 @@
+{{- range $instanceName, $instance := .Values.imageUpdater.instances }}
+{{- if $instance.enabled }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $instanceName | quote }}
+  namespace: {{ $instance.namespace | quote }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1000"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  labels:
+    {{- include "services.labels" . | nindent 4 }}
+spec:
+  destination:
+    namespace: {{ $instance.namespace | quote }}
+    name: {{ $.Values.argocd.destination.server | quote }}
+  project: {{ $.Values.argocd.project | quote }}
+  syncPolicy:
+    automated:
+      prune: {{ $.Values.argocd.syncPolicy.automated.prune }}
+      selfHeal: {{ $.Values.argocd.syncPolicy.automated.selfHeal }}
+    retry:
+      backoff:
+        duration:  {{ $.Values.argocd.syncPolicy.retry.backoff.duration }}
+        factor:  {{ $.Values.argocd.syncPolicy.retry.backoff.factor }}
+        maxDuration:  {{ $.Values.argocd.syncPolicy.retry.backoff.maxDuration }}
+      limit: {{ $.Values.argocd.syncPolicy.retry.limit }}
+    syncOptions:
+      - Validate=false
+      - ApplyOutOfSyncOnly=true
+      - CreateNamespace=false
+  source:
+    repoURL: https://github.developer.allianz.io/azpa-data-platform/cto-da3-helm-image-updater.git
+    path: "src/argocd"
+    targetRevision: {{ $instance.targetRevision | quote}}
+    helm:
+      valueFiles:
+        - values.yaml
+      values: |
+        applicationName: {{ $instanceName }}
+        namespace: {{ $instance.namespace }}
+        {{- range $parameter, $parameterValue := $instance.values }}
+        {{ $parameter }}:
+          {{- tpl (toYaml $parameterValue) $ | nindent 10 }}
+        {{- end }}
+  {{- end }}
+  {{- end }}

@@ -1,0 +1,50 @@
+{{ $instance := .Values.k8sResources }}
+{{ $instanceName := "k8s-resources" }}
+
+{{- if $instance.enabled }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $instanceName }}
+  namespace: da3-gitops
+  annotations:
+    argocd.argoproj.io/sync-wave: "100"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  labels:
+    {{- include "services.labels" . | nindent 4 }}
+spec:
+  destination:
+    namespace: {{ $instance.namespace }}
+    name: {{ .Values.argocd.destination.server }}
+  project: dev-project
+  syncPolicy:
+    automated:
+      prune: {{ .Values.argocd.syncPolicy.automated.prune }}
+      selfHeal: {{ .Values.argocd.syncPolicy.automated.selfHeal }}
+    retry:
+      backoff:
+        duration: 60s
+        factor: 2
+        maxDuration: 15m
+      limit: 5
+    syncOptions:
+      - Validate=false
+      - ApplyOutOfSyncOnly=true
+      - CreateNamespace=false
+  source:
+    path: "src/argocd"
+    repoURL: https://github.developer.allianz.io/azpa-data-platform/cto-da3-helm-k8s-resources.git
+    targetRevision: "v1.0.0"
+    helm:
+      valueFiles:
+        - values.yaml
+      values: |
+        nameOverride: {{ $instanceName }}
+        namespace: {{ $instance.namespace }}
+        {{- range $parameter, $parameterValue := $instance.values }}
+        {{ $parameter }}:
+          {{- tpl (toYaml $parameterValue) $ | nindent 10 }}
+        {{- end }}
+{{- end }}

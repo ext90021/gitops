@@ -1,0 +1,102 @@
+temporal:
+  instances:
+    temporal:
+      enabled: true
+      version: 1.29.2
+      namespace: da3-temporal
+      values:
+        temporal:
+          admintools:
+            image:
+              repository: fcpazpdevinfraacr.azurecr.io/temporalio/admin-tools
+              tag: 1.29.1-tctl-1.18.4-cli-1.5.0
+            nodeSelector:
+              agentpool: temporal32
+            tolerations:
+              - key: "temporal-only"
+                operator: "Equal"
+                value: "true"
+                effect: "NoSchedule"
+          web:
+            image:
+              repository: fcpazpdevinfraacr.azurecr.io/temporalio/ui
+              tag: 2.44.0
+            nodeSelector:
+              agentpool: temporal32
+            tolerations:
+              - key: "temporal-only"
+                operator: "Equal"
+                value: "true"
+                effect: "NoSchedule"
+            ingress:
+              enabled: false
+          server:
+            image:
+              repository: fcpazpdevinfraacr.azurecr.io/temporalio/server
+              tag: 1.29.2
+            replicaCount: 1
+            nodeSelector:
+              agentpool: temporal32
+            tolerations:
+              - key: "temporal-only"
+                operator: "Equal"
+                value: "true"
+                effect: "NoSchedule"
+            frontend:
+              resources:
+                requests:
+                  cpu: 200m
+                  memory: 512Mi
+            history:
+              resources:
+                requests:
+                  cpu: 200m
+                  memory: 512Mi
+            matching:
+              resources:
+                requests:
+                  cpu: 200m
+                  memory: 512Mi
+            worker:
+              resources:
+                requests:
+                  cpu: 200m
+                  memory: 512Mi
+            config:
+              persistence:
+                defaultStore: default
+                visibilityStore: visibility
+                numHistoryShards: 512
+                datastores:
+                  default:
+                    sql:
+                      pluginName: postgres12
+                      databaseName: temporal
+                      createDatabase: false
+                      manageSchema: true
+                      connectAddr: "psqlflex-d-fc1-adapt-psql.postgres.database.azure.com:5432"
+                      connectProtocol: tcp
+                      user: temporal
+                      existingSecret: adapt-postgres-persistence-pgconn
+                      secretKey: password
+                      tls:
+                        enabled: true
+                      maxConns: 20
+                      maxIdleConns: 20
+                      maxConnLifetime: "1h"
+                  visibility:
+                    sql:
+                      pluginName: postgres12
+                      databaseName: visibility
+                      manageSchema: true
+                      createDatabase: false
+                      connectAddr: "psqlflex-d-fc1-adapt-psql.postgres.database.azure.com:5432"
+                      connectProtocol: tcp
+                      user: visibility
+                      existingSecret: adapt-postgres-visibility-pgconn
+                      secretKey: password
+                      tls:
+                        enabled: true
+                      maxConns: 20
+                      maxIdleConns: 20
+                      maxConnLifetime: "1h"

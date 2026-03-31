@@ -1,0 +1,73 @@
+oauth2proxy:
+  instances:
+    temporal:
+      enabled: true
+      version: 7.10.1
+      namespace: da3-temporal
+      values:
+        image:
+          repository: fcpazpdevinfraacr.azurecr.io/bitnami/oauth2-proxy
+          tag: 7.14.0
+        revisionHistoryLimit: 2
+        resources:
+          limits:
+            cpu: 100m
+            memory: 128Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        ingress:
+          enabled: true
+          className: nginx
+          annotations:
+            nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"
+            nginx.ingress.kubernetes.io/service-upstream: "true"
+            nginx.ingress.kubernetes.io/upstream-vhost: ingress-nginx-defaultbackend.da3-ingress.svc.cluster.local
+          path: /
+          hosts:
+          - temporal.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+          tls:
+          - secretName: cto-apps-tls
+            hosts:
+            - temporal.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+        config:
+          configFile: |
+            email_domains = [ "*" ]
+          existingSecret: adapt-temporal-oidc
+        extraArgs:
+        - --upstream=http://temporal-web:8080
+        - --http-address=0.0.0.0:4180
+        - --provider=oidc
+        - --cookie-secure=false
+        - --email-domain=*
+        - --cookie-domain=azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+        - --whitelist-domain=.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+        - --insecure-oidc-skip-issuer-verification=true
+        - --ssl-insecure-skip-verify=true
+        - --ssl-upstream-insecure-skip-verify=true
+        - --session-cookie-minimal=true
+        - --redirect-url=https://temporal.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz/oauth2/callback
+        - --oidc-issuer-url=https://login.microsoftonline.com/6e06e42d-6925-47c6-b9e7-9581c7ca302a/v2.0
+        - --scope=openid profile email
+        - --allowed-group=2eb0d28a-930c-4982-bd87-5f98e5b7f21f,99b3d348-7bec-4ed2-b5c8-da0ec4ab2ab7
+        - --whitelist-domain=*.allianz
+        metrics:
+          enabled: false
+        updater:
+          enabled: true
+          applicationName: temporal
+          gitConfig:
+            organization: "https://github.developer.allianz.io/azpa-data-platform"
+            repository: "cto-da3-adapt-gitops-dev"
+            branch: main
+            writeBackTarget: "/services/values-oauth2.yaml"
+          images:
+            proxy:
+              imageName: "fcpazpdevinfraacr.azurecr.io/bitnami/oauth2-proxy"
+              commonUpdateSettings:
+                updateStrategy: "newest-build"
+                allowTags: 'regexp:^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
+              manifestTargets:
+                helm:
+                  name: "oauth2proxy.instances.temporal.values.image.repository"
+                  tag: "oauth2proxy.instances.temporal.values.image.tag"

@@ -1,0 +1,74 @@
+redisOperator:
+  instances:
+    redis-operator:
+      enabled: true
+      version: v0.20.0
+      namespace: da3-redis
+      values:
+        nodeSelector:
+          agentpool: analytics32
+        redisOperator:
+          imageName: fcpazpdevacr.azurecr.io/infra/redis-operator
+          imageTag: "v0.20.0"
+          watchNamespace: "da3-redis"
+
+redisCluster:
+  instances:
+    redis:
+      enabled: false
+      version: 0.16.5
+      namespace: da3-redis
+      values:
+        redisCluster:
+          clusterSize: 3
+          image: fcpazpdevacr.azurecr.io/infra/redis
+          tag: "v7.0.15"
+          leader:
+            nodeSelector:
+              agentpool: analytics32
+          follower:
+            nodeSelector:
+              agentpool: analytics32
+
+redisStandalone:
+  instances:
+    redis-scale-dev:
+      enabled: true
+      version: 0.16.5
+      namespace: da3-redis
+      values:
+        redisStandalone:
+          name: redis-scale-dev
+          image: fcpazpdevacr.azurecr.io/infra/redis
+          tag: "v7.0.15"
+        nodeSelector:
+          agentpool: adapt32
+        tolerations:
+          - key: "adapt-only"
+            operator: "Equal"
+            value: "true"
+            effect: "NoSchedule"
+
+redisInsight:
+  instances:
+    redisinsight-dev:
+      enabled: false
+      version: v0.0.8
+      namespace: da3-redis
+      values:
+        image:
+          repository: fcpazpdevacr.azurecr.io/infra/redisinsight
+          tag: 2.68
+        initImage:
+          repository: fcpazpdevinfraacr.azurecr.io/infra/busybox
+          tag: 1.37.0
+        nodeSelector:
+          agentpool: analytics32
+        ingress:
+          enabled: true
+          hosts:
+            - redisinsight.azp-cto-al-aks-cluster.azp-cto-analytics-d.we1.azure.aztec.cloud.allianz
+        redisInstances:
+          - name: redis-dev
+            host: redis-leader
+            port: 6379

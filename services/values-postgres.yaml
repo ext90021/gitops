@@ -1,0 +1,25 @@
+postgres:
+  instances:
+    centraldb-dev:
+      enabled: true
+      version: v0.3.1
+      namespace: da3-postgres
+      values:
+        replicaCount: 1
+        image:
+          repository: fcpazpdevacr.azurecr.io/infra/postgres
+          tag: "17.5"
+        nodeSelector:
+          agentpool: analytics32
+        resources:
+          requests:
+            cpu: "1000m"
+            memory: "1024Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1024Mi"
+        databases:
+          - name: da3
+            backup:
+              enabled: true
+              schedule: "00 22 * * *"
