@@ -1,16 +1,819 @@
 {
-  "version": "2.6.2",
+  "version": "2.2.0",
   "summary": {
-    "title": "ADAPT Threat Model",
-    "owner": "ADAPT",
-    "description": "",
-    "id": 0
+    "title": "ADAPT – CI/CD & GitOps Pipeline",
+    "owner": "DA3 Platform Team",
+    "description": "Threat model for the ADAPT platform CI/CD and GitOps pipeline. Covers the path from developer code commit through GitHub Enterprise, GitHub Actions (ARC self-hosted runners on AKS), container image build and push to ACR, ArgoCD Image Updater write-back, and ArgoCD sync to AKS workloads. Scope: Zone 4 private network, Azure subscription, AKS cluster da3-adapt-prod.",
+    "id": 1,
+    "threatTop": 0
   },
   "detail": {
     "contributors": [],
-    "diagrams": [],
+    "diagrams": [
+      {
+        "id": 0,
+        "title": "ADAPT CI/CD & GitOps Pipeline DFD",
+        "diagramType": "STRIDE",
+        "placeholder": "New STRIDE diagram description",
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
+        "version": "2.2.0",
+        "cells": [
+
+          {
+            "type": "tm.Actor",
+            "size": { "width": 112, "height": 60 },
+            "position": { "x": 40, "y": 80 },
+            "angle": 0,
+            "id": "actor-developer",
+            "z": 1,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "data": {
+              "type": "tm.Actor",
+              "name": "Developer",
+              "description": "DA3 team member pushing code to GitHub Enterprise. Authenticated via SSO/Entra ID.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isALog": false,
+              "isEncrypted": false,
+              "isTrustBoundary": false,
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Actor",
+            "size": { "width": 112, "height": 60 },
+            "position": { "x": 40, "y": 480 },
+            "angle": 0,
+            "id": "actor-argocd-operator",
+            "z": 1,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "data": {
+              "type": "tm.Actor",
+              "name": "Platform Operator",
+              "description": "DA3 engineer operating ArgoCD and AKS. Has cluster-admin or namespace-scoped RBAC. Authenticated via Entra ID + kubeconfig.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isALog": false,
+              "isEncrypted": false,
+              "isTrustBoundary": false,
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Process",
+            "size": { "width": 120, "height": 60 },
+            "position": { "x": 260, "y": 80 },
+            "angle": 0,
+            "id": "proc-ghe",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Process",
+              "name": "GitHub Enterprise",
+              "description": "Allianz internal GHE instance at github.developer.allianz.io. Hosts da3-gitops and application repositories. Triggers GitHub Actions workflows on push/PR events. Protected branches enforced on main.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": false,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-ghe-1",
+                  "title": "Spoofed webhook delivery to ARC runners",
+                  "type": "Spoofing",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "An attacker with network access to Zone 4 could forge a GitHub webhook event to trigger a runner job, bypassing legitimate CI/CD controls.",
+                  "mitigation": "Validate HMAC-SHA256 webhook signature on every event. Restrict runner registration tokens to short-lived secrets stored in Azure Key Vault."
+                },
+                {
+                  "id": "threat-ghe-2",
+                  "title": "Malicious code merged to protected branch",
+                  "type": "Tampering",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A compromised developer account or insufficient branch protection rules could allow untrusted code to be merged and subsequently built and deployed.",
+                  "mitigation": "Enforce required PR reviews (minimum 2 approvers), CODEOWNERS for sensitive paths, signed commits (GPG/SSH), and status checks before merge."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Process",
+            "size": { "width": 140, "height": 60 },
+            "position": { "x": 260, "y": 220 },
+            "angle": 0,
+            "id": "proc-arc",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Process",
+              "name": "GitHub ARC Runner (AKS)",
+              "description": "Actions Runner Controller ephemeral runners (EphemeralRunnerSet) in the arc-runners namespace on AKS. Each runner pod executes a single workflow job, then terminates. Authenticates to GHE via GitHub App.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": false,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-arc-1",
+                  "title": "Container escape from runner pod",
+                  "type": "Elevation of Privilege",
+                  "status": "Open",
+                  "severity": "Critical",
+                  "description": "A malicious workflow step could exploit a container runtime vulnerability or misconfigured pod security to escape and access the AKS node or other pods.",
+                  "mitigation": "Enforce PodSecurity Admission (restricted profile) on arc-runners namespace. Run runners as non-root, drop all capabilities, use read-only root filesystem. Keep node image and container runtime patched."
+                },
+                {
+                  "id": "threat-arc-2",
+                  "title": "Secret exfiltration from runner environment",
+                  "type": "Information Disclosure",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Secrets injected as environment variables (ACR credentials, OIDC tokens, Key Vault references) could be exfiltrated via a compromised workflow step or third-party action.",
+                  "mitigation": "Use OIDC federation instead of static credentials. Pin third-party actions to full commit SHA. Never print secrets to logs. Scope OIDC token claims to specific branch/workflow."
+                },
+                {
+                  "id": "threat-arc-3",
+                  "title": "Stale EphemeralRunnerSet causes runner reuse",
+                  "type": "Tampering",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Name collision on EphemeralRunnerSet objects (e.g. after failed cleanup) could cause a new job to land on a runner with residual state from a prior job.",
+                  "mitigation": "Ensure ARC controller enforces strict ephemeral lifecycle. Monitor for lingering EphemeralRunnerSet objects via alerts. Add reconciliation checks in the ARC operator RBAC."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Process",
+            "size": { "width": 120, "height": 60 },
+            "position": { "x": 500, "y": 220 },
+            "angle": 0,
+            "id": "proc-build",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Process",
+              "name": "Container Image Build",
+              "description": "Docker/BuildKit build executed inside the runner pod. Produces OCI image from Dockerfile in application repository. Image is tagged with Git SHA and semantic version.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": false,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-build-1",
+                  "title": "Supply chain attack via base image or dependency",
+                  "type": "Tampering",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A compromised upstream base image or package in PyPI/npm could inject malicious code into the built image without the developer's knowledge.",
+                  "mitigation": "Pin base images to digest (sha256). Use Trivy or Grype for vulnerability scanning in CI. Consider a private mirrored base image registry. Implement SBOM generation per build."
+                },
+                {
+                  "id": "threat-build-2",
+                  "title": "Image tag mutation / lack of immutability",
+                  "type": "Tampering",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Mutable image tags (e.g. :latest) in ACR could allow a different image to be deployed than the one originally built and tested.",
+                  "mitigation": "Enforce immutable tags in ACR. ArgoCD and deployment manifests should always reference digest or immutable tag. Prohibit :latest in production namespaces via OPA/Gatekeeper policy."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Store",
+            "size": { "width": 120, "height": 60 },
+            "position": { "x": 500, "y": 80 },
+            "angle": 0,
+            "id": "store-acr",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Store",
+              "name": "Azure Container Registry (ACR)",
+              "description": "Private ACR instance in Allianz Zone 4. Stores all platform and application container images. Access is controlled via Managed Identity and AcrPush/AcrPull roles. Private endpoint only.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": true,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-acr-1",
+                  "title": "Unauthorized image push to ACR",
+                  "type": "Spoofing",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A compromised Managed Identity or misconfigured RBAC assignment could allow an unauthorized principal to push malicious images to ACR.",
+                  "mitigation": "Restrict AcrPush to the specific CI/CD Managed Identity only. Enable ACR audit logs and alert on unexpected push operations. Consider quarantine policy for new images pending scan."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Store",
+            "size": { "width": 140, "height": 60 },
+            "position": { "x": 260, "y": 380 },
+            "angle": 0,
+            "id": "store-gitops-repo",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Store",
+              "name": "da3-gitops Repo (GHE)",
+              "description": "GitOps repository on GitHub Enterprise. Contains ArgoCD Application manifests, Helm values files with image tags, and Kustomize overlays per environment. Protected main branch; ArgoCD Image Updater writes back via PR or direct commit to non-protected env branches.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": false,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-gitops-1",
+                  "title": "Unauthorized write-back by Image Updater to protected branch",
+                  "type": "Tampering",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "If Image Updater's GitHub App has write access to main/prod branches, it could bypass the PR review requirement and directly deploy an unreviewed image.",
+                  "mitigation": "Restrict Image Updater GitHub App to write only to environment-specific non-protected branches (e.g. env/dev). Require PR + approval for promotion to prod. Or use CI-driven tag commits as alternative."
+                },
+                {
+                  "id": "threat-gitops-2",
+                  "title": "Drift between desired and live state goes undetected",
+                  "type": "Repudiation",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Manual kubectl changes to the cluster that are not reflected in the gitops repo create untracked state. If ArgoCD sync is paused, drift accumulates silently.",
+                  "mitigation": "Enable ArgoCD self-heal and auto-sync with prune. Alert on sync status != Synced for more than N minutes. Prohibit direct kubectl apply in production via RBAC (no direct cluster access for developers)."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Process",
+            "size": { "width": 120, "height": 60 },
+            "position": { "x": 500, "y": 380 },
+            "angle": 0,
+            "id": "proc-image-updater",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Process",
+              "name": "ArgoCD Image Updater",
+              "description": "Runs in da3-gitops namespace. Polls ACR for new image tags matching configured policies. Writes updated image tag back to da3-gitops repo via GitHub App. Uses CR-based (annotation) write-back mode.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": false,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-updater-1",
+                  "title": "Image Updater pflag metrics endpoint misconfiguration exposes metrics",
+                  "type": "Information Disclosure",
+                  "status": "Open",
+                  "severity": "Low",
+                  "description": "Boolean flag parsing bug (--metrics-secure) may leave the metrics endpoint unauthenticated, exposing internal runtime counters.",
+                  "mitigation": "Apply workaround: pass --metrics-secure=true with explicit value. Monitor metrics endpoint accessibility from outside da3-gitops namespace via NetworkPolicy."
+                },
+                {
+                  "id": "threat-updater-2",
+                  "title": "Compromised GitHub App token used for malicious write-back",
+                  "type": "Elevation of Privilege",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "If the GitHub App private key stored in a Kubernetes Secret is exfiltrated (e.g. via RBAC misconfiguration), an attacker can forge write-back commits to the gitops repo.",
+                  "mitigation": "Store GitHub App private key in Azure Key Vault; reference via CSI driver (no Kubernetes Secret). Limit GitHub App installation scope to da3-gitops repo only. Rotate key regularly."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Process",
+            "size": { "width": 120, "height": 60 },
+            "position": { "x": 500, "y": 500 },
+            "angle": 0,
+            "id": "proc-argocd",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Process",
+              "name": "ArgoCD Application Controller",
+              "description": "Runs in da3-gitops namespace. Watches da3-gitops repo and syncs desired state to AKS target namespaces. Uses AppProject RBAC to limit scope per application. Manages Application and ApplicationSet resources.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": false,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-argocd-1",
+                  "title": "ArgoCD admin UI accessible without MFA",
+                  "type": "Spoofing",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "If ArgoCD UI is reachable within Zone 4 and local accounts are enabled without MFA, a brute-force or credential theft could give an attacker full cluster sync capability.",
+                  "mitigation": "Disable local ArgoCD admin account. Configure SSO via Entra ID (OIDC/SAML). Expose UI only via ingress with mTLS or behind VPN/bastion. Enforce RBAC AppProject boundaries."
+                },
+                {
+                  "id": "threat-argocd-2",
+                  "title": "Malicious Helm chart or Kustomize patch in gitops repo",
+                  "type": "Tampering",
+                  "status": "Open",
+                  "severity": "Critical",
+                  "description": "If the da3-gitops repo is tampered with (see store-gitops-repo threats), ArgoCD will faithfully sync the malicious workload to the cluster.",
+                  "mitigation": "Enable ArgoCD resource hooks validation. Use OPA/Gatekeeper admission policies to block disallowed resource configurations at the Kubernetes API layer, independent of ArgoCD."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Store",
+            "size": { "width": 140, "height": 60 },
+            "position": { "x": 500, "y": 620 },
+            "angle": 0,
+            "id": "store-aks",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Store",
+              "name": "AKS Cluster (ADAPT Workloads)",
+              "description": "Azure AKS cluster running ADAPT platform workloads (ML training, inference, Kubeflow, MLflow, etc.) across multiple namespaces. Private cluster — API server accessible only within Zone 4. Workload Identity Federation via Azure AD for pod-level access to Azure resources.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": true,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-aks-1",
+                  "title": "Workload Identity token exfiltration",
+                  "type": "Information Disclosure",
+                  "status": "Open",
+                  "severity": "Critical",
+                  "description": "A pod with Workload Identity bindings projects a federated OIDC token to the pod filesystem. If an attacker gains code execution inside the pod, they can use this token to authenticate to Azure resources (Key Vault, Storage, ACR).",
+                  "mitigation": "Scope federated identity credentials to specific Kubernetes ServiceAccount + namespace. Apply least-privilege Azure RBAC roles. Use NetworkPolicy to restrict pod egress to only required Azure endpoints."
+                },
+                {
+                  "id": "threat-aks-2",
+                  "title": "Overly permissive RBAC in AKS namespaces",
+                  "type": "Elevation of Privilege",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Namespace-scoped ServiceAccounts with cluster-level permissions or wildcard verbs on secrets/configmaps could allow lateral movement across namespaces.",
+                  "mitigation": "Audit RBAC with kubectl-who-can or rbac-lookup. Apply least-privilege ServiceAccount roles. Prohibit cluster-admin bindings for application workloads. Review ARC runner RBAC scope regularly."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Store",
+            "size": { "width": 140, "height": 60 },
+            "position": { "x": 720, "y": 380 },
+            "angle": 0,
+            "id": "store-keyvault",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Store",
+              "name": "Azure Key Vault",
+              "description": "Stores platform secrets: GitHub App private keys, ACR credentials (fallback), TLS certificates, Terraform backend SAS tokens. Accessed via Managed Identity and CSI Secrets Store driver.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": true,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-kv-1",
+                  "title": "Excessive Key Vault access policies grant broad secret read",
+                  "type": "Information Disclosure",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "A Managed Identity with Get/List on all secrets in a shared Key Vault could expose secrets belonging to other platform components if the identity is compromised.",
+                  "mitigation": "Use separate Key Vaults per environment or scope secret access via Key Vault RBAC (not legacy access policies) to specific secret names/prefixes per identity."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Store",
+            "size": { "width": 140, "height": 60 },
+            "position": { "x": 720, "y": 80 },
+            "angle": 0,
+            "id": "store-terraform-state",
+            "z": 2,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "data": {
+              "type": "tm.Store",
+              "name": "Terraform State (Azure Blob)",
+              "description": "Remote Terraform state stored in Azure Blob Storage (private endpoint, zone-redundant). Per-layer state files: identity, compute, dataplane, ai-services, apps. Locked via blob lease during apply.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isALog": false,
+              "isEncrypted": true,
+              "isTrustBoundary": false,
+              "threats": [
+                {
+                  "id": "threat-tfstate-1",
+                  "title": "Terraform state exposes sensitive resource attributes in plaintext",
+                  "type": "Information Disclosure",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "Terraform state files may contain sensitive values (connection strings, access keys) in plaintext. Anyone with read access to the storage account can extract them.",
+                  "mitigation": "Enable Blob Storage encryption with customer-managed key. Restrict access to state storage account to Terraform CI/CD Managed Identity only via private endpoint + RBAC. Enable soft delete and versioning."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Boundary",
+            "size": { "width": 2, "height": 2 },
+            "position": { "x": 220, "y": 30 },
+            "angle": 0,
+            "id": "boundary-zone4",
+            "z": 0,
+            "attrs": {},
+            "data": {
+              "type": "tm.Boundary",
+              "name": "Allianz Zone 4 Trust Boundary",
+              "description": "Private network boundary. All resources inside are not internet-accessible. Entry requires VPN or Allianz corporate network.",
+              "isTrustBoundary": true
+            },
+            "source": { "x": 220, "y": 30 },
+            "target": { "x": 860, "y": 720 }
+          },
+
+          {
+            "type": "tm.Boundary",
+            "size": { "width": 2, "height": 2 },
+            "position": { "x": 230, "y": 190 },
+            "angle": 0,
+            "id": "boundary-aks-cluster",
+            "z": 0,
+            "attrs": {},
+            "data": {
+              "type": "tm.Boundary",
+              "name": "AKS Cluster Boundary",
+              "description": "Kubernetes cluster trust boundary. Workloads inside the cluster are subject to Kubernetes RBAC, NetworkPolicy, and PodSecurity Admission. AKS API server is private endpoint only.",
+              "isTrustBoundary": true
+            },
+            "source": { "x": 230, "y": 190 },
+            "target": { "x": 680, "y": 700 }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 152, "y": 110 },
+            "angle": 0,
+            "id": "flow-dev-ghe",
+            "z": 3,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "source": { "id": "actor-developer" },
+            "target": { "id": "proc-ghe" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "git push / PR (HTTPS+SSO)",
+              "description": "Developer pushes code or opens PR to GHE repository. Authenticated via Entra ID SSO. Travels over Allianz internal network (Zone 4).",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS",
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 320, "y": 140 },
+            "angle": 0,
+            "id": "flow-ghe-arc",
+            "z": 3,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "source": { "id": "proc-ghe" },
+            "target": { "id": "proc-arc" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "Webhook event → Runner job",
+              "description": "GHE sends webhook to ARC controller on push/PR events. ARC creates ephemeral runner pod and dispatches job. GitHub App auth used for runner registration token.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS (webhook + GitHub API)",
+              "threats": [
+                {
+                  "id": "threat-flow-arc-1",
+                  "title": "Runner registration token interception",
+                  "type": "Information Disclosure",
+                  "status": "Open",
+                  "severity": "High",
+                  "description": "If the runner registration token exchanged between ARC controller and GHE API is logged or leaked, an attacker could register a rogue runner and intercept CI jobs.",
+                  "mitigation": "Use GitHub App authentication (not PAT) for ARC. Short-lived registration tokens. Audit runner registration events in GHE audit log."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 380, "y": 250 },
+            "angle": 0,
+            "id": "flow-arc-build",
+            "z": 3,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "source": { "id": "proc-arc" },
+            "target": { "id": "proc-build" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "Execute build job",
+              "description": "Runner pod executes workflow steps: checkout, docker build, scan, push. Runs inside Kubernetes pod with projected OIDC token.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "Pod exec (in-cluster)",
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 500, "y": 140 },
+            "angle": 0,
+            "id": "flow-build-acr",
+            "z": 3,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "source": { "id": "proc-build" },
+            "target": { "id": "store-acr" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "docker push (OIDC / Managed Identity)",
+              "description": "Built and scanned image is pushed to ACR. Authentication via OIDC token exchanged for Managed Identity access token (AcrPush role). Private endpoint used.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS (OCI Distribution)",
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 500, "y": 320 },
+            "angle": 0,
+            "id": "flow-updater-acr",
+            "z": 3,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "source": { "id": "proc-image-updater" },
+            "target": { "id": "store-acr" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "Poll ACR for new tags",
+              "description": "Image Updater polls ACR API to detect new image tags matching annotation-configured policies (semver, digest, etc.).",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS (ACR API)",
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 380, "y": 395 },
+            "angle": 0,
+            "id": "flow-updater-gitops",
+            "z": 3,
+            "hasOpenThreats": true,
+            "attrs": {},
+            "source": { "id": "proc-image-updater" },
+            "target": { "id": "store-gitops-repo" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "Write-back image tag commit (GitHub App)",
+              "description": "Image Updater commits updated image tag to da3-gitops repo via GitHub App credentials. Targets env-specific branch to avoid protected branch restrictions.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS (GitHub API)",
+              "threats": [
+                {
+                  "id": "threat-flow-writeback-1",
+                  "title": "Write-back commit not signed — undetectable tampering",
+                  "type": "Repudiation",
+                  "status": "Open",
+                  "severity": "Medium",
+                  "description": "Automated commits from Image Updater are not GPG-signed, making it impossible to distinguish legitimate automation commits from attacker-injected ones in the git log.",
+                  "mitigation": "Configure GitHub App to sign commits. Alternatively implement CI-driven tag commits from a GitHub Actions workflow where commit signing is enforced by branch protection."
+                }
+              ]
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 500, "y": 450 },
+            "angle": 0,
+            "id": "flow-argocd-gitops",
+            "z": 3,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "source": { "id": "proc-argocd" },
+            "target": { "id": "store-gitops-repo" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "Poll / webhook git sync",
+              "description": "ArgoCD controller polls da3-gitops repo (or receives webhook) to detect desired state changes and trigger reconciliation.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS / SSH (Git)",
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 500, "y": 560 },
+            "angle": 0,
+            "id": "flow-argocd-aks",
+            "z": 3,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "source": { "id": "proc-argocd" },
+            "target": { "id": "store-aks" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "Apply manifests (Kubernetes API)",
+              "description": "ArgoCD applies Kubernetes manifests (Deployments, Services, etc.) to target namespaces via the Kubernetes API server. Uses dedicated ServiceAccount with namespace-scoped RBAC.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS (Kubernetes API)",
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 620, "y": 630 },
+            "angle": 0,
+            "id": "flow-aks-acr-pull",
+            "z": 3,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "source": { "id": "store-aks" },
+            "target": { "id": "store-acr" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "docker pull (kubelet / AcrPull)",
+              "description": "AKS kubelet pulls container images from ACR at pod scheduling time. Uses AKS Managed Identity with AcrPull role on ACR. Private endpoint only.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS (OCI Distribution)",
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 650, "y": 420 },
+            "angle": 0,
+            "id": "flow-updater-keyvault",
+            "z": 3,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "source": { "id": "proc-image-updater" },
+            "target": { "id": "store-keyvault" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "Fetch GitHub App key (CSI / MSI)",
+              "description": "Image Updater fetches GitHub App private key from Key Vault via CSI Secrets Store driver using pod's Workload Identity (Managed Identity).",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS (Key Vault REST API)",
+              "threats": []
+            }
+          },
+
+          {
+            "type": "tm.Flow",
+            "size": { "width": 10, "height": 10 },
+            "position": { "x": 160, "y": 500 },
+            "angle": 0,
+            "id": "flow-operator-argocd",
+            "z": 3,
+            "hasOpenThreats": false,
+            "attrs": {},
+            "source": { "id": "actor-argocd-operator" },
+            "target": { "id": "proc-argocd" },
+            "data": {
+              "type": "tm.Flow",
+              "name": "ArgoCD UI / CLI (SSO)",
+              "description": "Platform operator accesses ArgoCD UI or CLI to inspect sync status, trigger manual syncs, or manage Applications. Authenticated via Entra ID SSO.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "isBidirectional": false,
+              "isEncrypted": true,
+              "isPublicNetwork": false,
+              "protocol": "HTTPS (ArgoCD API + OIDC)",
+              "threats": []
+            }
+          }
+
+        ]
+      }
+    ],
     "diagramTop": 1,
-    "reviewer": "Rafael Palomino",
-    "threatTop": 0
+    "reviewer": "",
+    "threatTop": 20
   }
 }
